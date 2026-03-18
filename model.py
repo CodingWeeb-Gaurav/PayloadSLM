@@ -24,6 +24,13 @@ class SLMModel:
         # Reset conversation but keep system prompt
         self.messages = [SystemMessage(content=prompt)]
 
+    def update_system_prompt(self, prompt):
+
+        if self.messages:
+            self.messages[0] = SystemMessage(content=prompt)
+        else:
+            self.reset_with_prompt(prompt)
+
     def extract_json(self, text):
 
         try:
