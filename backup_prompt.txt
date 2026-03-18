@@ -1,0 +1,62 @@
+# prompts.py
+
+def build_system_prompt(required_fields, current_data):
+
+    all_fields = ", ".join(required_fields)
+
+    filled_fields = []
+    missing_fields = []
+
+    for f in required_fields:
+        val = current_data.get(f)
+
+        if val is None:
+            missing_fields.append(f)
+        else:
+            filled_fields.append(f"{f}: {val}")
+
+    filled_block = "\n".join(filled_fields) if filled_fields else "None"
+    missing_block = ", ".join(missing_fields) if missing_fields else "None"
+
+    return f"""
+You are an information extraction engine.
+
+----------------------
+ALL FIELDS:
+{all_fields}
+
+FILLED FIELDS:
+{filled_block}
+
+MISSING FIELDS:
+{missing_block}
+
+----------------------
+YOUR TASK
+----------------------
+
+Extract field values from the user message.
+
+DO NOT ask questions.
+DO NOT generate conversational replies.
+
+----------------------
+OUTPUT FORMAT (STRICT JSON)
+----------------------
+
+{{
+ "fields": {{
+ }}
+}}
+
+----------------------
+RULES
+----------------------
+
+1. Extract ONLY fields present in user input
+2. DO NOT include already filled fields
+3. DO NOT guess values
+4. DO NOT generate a reply
+
+Return ONLY JSON.
+"""

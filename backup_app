@@ -1,0 +1,161 @@
+import streamlit as st
+
+from config import APIS
+from storage import FieldStorage
+from prompts import build_system_prompt
+from model import SLMModel
+from router import ToolRouter
+
+st.set_page_config(layout="wide")
+
+st.title("Payload SLM API Collector")
+
+
+# --------------------
+# API SELECTION
+# --------------------
+
+api = st.selectbox("Select API", list(APIS.keys()))
+
+
+# --------------------
+# SESSION STATE
+# --------------------
+
+if "storage" not in st.session_state or st.session_state.get("api") != api:
+
+    fields = APIS[api]
+
+    st.session_state.api = api
+    st.session_state.storage = FieldStorage(fields)
+
+    st.session_state.model = SLMModel()
+
+    # Initial prompt with empty storage
+    prompt = build_system_prompt(fields, st.session_state.storage.get_data())
+
+    st.session_state.model.reset_with_prompt(prompt)
+
+    st.session_state.router = ToolRouter(st.session_state.storage, api)
+
+    st.session_state.chat_history = []
+
+
+storage = st.session_state.storage
+model = st.session_state.model
+router = st.session_state.router
+
+
+# --------------------
+# MAIN LAYOUT
+# --------------------
+
+col_chat, col_fields = st.columns([7, 3])
+
+
+# --------------------
+# CHAT WINDOW
+# --------------------
+
+with col_chat:
+
+    st.subheader("Chat")
+
+    for msg in st.session_state.chat_history:
+        st.write(msg)
+
+    user_input = st.chat_input("Type message")
+
+    if user_input:
+
+        st.session_state.chat_history.append(f"User: {user_input}")
+
+        # Inject latest state into prompt
+        prompt = build_system_prompt(APIS[api], storage.get_data())
+        model.reset_with_prompt(prompt)
+
+        placeholder = st.empty()
+
+        streamed_text = ""
+
+        # STREAM MODEL RESPONSE
+        for token in model.stream(user_input):
+
+            streamed_text += token
+            placeholder.write(streamed_text)
+
+        parsed = model.parse_last()
+
+        # --------------------
+        # HARD GUARD: prevent overwriting / reprocessing filled fields
+        # --------------------
+
+        parsed_fields = parsed.get("fields", {})
+
+        clean_fields = {}
+
+        current_data = storage.get_data()
+
+        for k, v in parsed_fields.items():
+
+            if current_data.get(k) is None:
+                clean_fields[k] = v
+
+        router.handle_fields(clean_fields)
+
+        # --------------------
+        # CHECK IF API CAN EXECUTE
+        # --------------------
+
+        api_result = router.maybe_execute_api()
+
+        if api_result:
+            st.success(f"API Executed: {api_result}")
+
+        # --------------------
+        # AUTO QUESTION GENERATION (DETERMINISTIC)
+        # --------------------
+
+        data = storage.get_data()
+
+        missing = [k for k, v in data.items() if v is None]
+
+        if not missing:
+            reply = "All information received."
+        else:
+            missing_str = ", ".join(missing)
+            reply = f"Please provide: {missing_str}"
+
+        st.session_state.chat_history.append(f"Assistant: {reply}")
+
+        st.rerun()
+
+
+# --------------------
+# FIELD STORAGE
+# --------------------
+
+with col_fields:
+
+    st.subheader("Field Storage")
+
+    data = storage.get_data()
+
+    for k, v in data.items():
+
+        if v is not None:
+            st.success(f"{k} : {v}")
+        else:
+            st.warning(f"{k} : missing")
+
+
+# --------------------
+# FOOTER LOGS
+# --------------------
+
+st.divider()
+
+st.subheader("SLM Logs")
+
+for log in model.get_logs():
+    st.code(log)
